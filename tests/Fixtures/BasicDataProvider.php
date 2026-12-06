@@ -7,7 +7,6 @@ use Foxbyte\InertiaDataProviders\DataProvider;
 use Illuminate\Contracts\Support\Arrayable;
 use Inertia\AlwaysProp;
 use Inertia\DeferProp;
-use Inertia\LazyProp;
 use Inertia\MergeProp;
 use Inertia\OnceProp;
 use Inertia\OptionalProp;
@@ -48,11 +47,6 @@ class BasicDataProvider extends DataProvider
     public function deferProp(): DeferProp
     {
         return new DeferProp(fn () => 'defer value');
-    }
-
-    public function lazyProp(): LazyProp
-    {
-        return new LazyProp(fn () => 'lazy value');
     }
 
     public function mergeProp(): MergeProp

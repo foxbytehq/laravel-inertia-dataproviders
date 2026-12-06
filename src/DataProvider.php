@@ -6,15 +6,20 @@ namespace Foxbyte\InertiaDataProviders;
 
 use Closure;
 use Foxbyte\InertiaDataProviders\AttributeNameFormatters\AttributeNameFormatter;
+use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Contracts\Support\Jsonable;
+use Illuminate\Contracts\Support\Responsable;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\App;
 use Inertia\AlwaysProp;
 use Inertia\DeferProp;
 use Inertia\LazyProp;
 use Inertia\MergeProp;
 use Inertia\OnceProp;
 use Inertia\OptionalProp;
-use Inertia\Response;
+use Inertia\PropertyContext;
+use Inertia\ProvidesInertiaProperty;
 use Inertia\ScrollProp;
 use ReflectionClass;
 use ReflectionMethod;
@@ -74,11 +79,51 @@ abstract class DataProvider implements Arrayable, Jsonable
             ->toArray();
     }
 
+    /**
+     * Resolves every prop, including the deferred and optional props Inertia leaves out of a first page load.
+     */
     public function toNestedArray(): array
     {
-        $response = new Response('', []);
+        return $this->resolveNested($this->toArray(), request());
+    }
 
-        return $response->resolvePropertyInstances($this->toArray(), request());
+    protected function resolveNested(array $props, Request $request, ?string $parentKey = null): array
+    {
+        foreach ($props as $key => $value) {
+            $path = $parentKey === null ? (string) $key : "{$parentKey}.{$key}";
+
+            if ($value instanceof ScrollProp) {
+                $value->configureMergeIntent($request);
+            }
+
+            if (! is_string($value) && is_callable($value)) {
+                $value = App::call($value);
+            }
+
+            if ($value instanceof ProvidesInertiaProperty) {
+                $value = $value->toInertiaProperty(new PropertyContext($path, $props, $request));
+            }
+
+            if ($value instanceof Arrayable) {
+                $value = $value->toArray();
+            }
+
+            if ($value instanceof PromiseInterface) {
+                $value = $value->wait();
+            }
+
+            if ($value instanceof Responsable) {
+                $response = $value->toResponse($request);
+
+                if (method_exists($response, 'getData')) {
+                    $value = $response->getData(true);
+                }
+            }
+
+            $props[$key] = is_array($value) ? $this->resolveNested($value, $request, $path) : $value;
+        }
+
+        return $props;
     }
 
     public function toJson($options = 0): string

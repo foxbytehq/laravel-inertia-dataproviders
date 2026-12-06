@@ -3,6 +3,7 @@
 use Foxbyte\InertiaDataProviders\DataProvider;
 use Foxbyte\InertiaDataProviders\DataProviderCollection;
 use Foxbyte\InertiaDataProviders\Tests\Fixtures\BasicDataProvider;
+use Foxbyte\InertiaDataProviders\Tests\Fixtures\LazyPropDataProvider;
 use Illuminate\Contracts\Support\Arrayable;
 use Inertia\AlwaysProp;
 use Inertia\DeferProp;
@@ -58,8 +59,8 @@ it('returns DeferProp directly without wrapping', function () {
 });
 
 it('returns LazyProp directly without wrapping', function () {
-    expect($this->array['lazyProp'])->toBeInstanceOf(LazyProp::class);
-});
+    expect((new LazyPropDataProvider())->toArray()['lazyProp'])->toBeInstanceOf(LazyProp::class);
+})->skip(! class_exists(LazyProp::class), 'LazyProp was removed in Inertia 3');
 
 it('returns MergeProp directly without wrapping', function () {
     expect($this->array['mergeProp'])->toBeInstanceOf(MergeProp::class);
@@ -110,24 +111,41 @@ it('returns a DataProviderCollection from collection() static method', function 
 });
 
 it('resolves lazy props in toNestedArray', function () {
-    $provider = new class extends DataProvider {
-        public function lazyValue(): LazyProp
-        {
-            return new LazyProp(fn () => 'resolved lazy');
-        }
+    expect((new LazyPropDataProvider())->toNestedArray())->toBe(['lazyProp' => 'lazy value']);
+})->skip(! class_exists(LazyProp::class), 'LazyProp was removed in Inertia 3');
 
-        public function simpleValue(): string
+it('resolves every prop type in toNestedArray, including ones Inertia skips on first load', function () {
+    $nested = $this->provider->toNestedArray();
+
+    expect($nested)->toMatchArray([
+        'title'        => 'Hello World',
+        'static_key'   => 'static_value',
+        'arrayable'    => ['nested' => 'value'],
+        'plainMethod'  => 'plain value',
+        'alwaysProp'   => 'always value',
+        'deferProp'    => 'defer value',
+        'mergeProp'    => ['merge' => 'value'],
+        'onceProp'     => 'once value',
+        'optionalProp' => 'optional value',
+        'scrollProp'   => 'scroll value',
+        'closureProp'  => 'closure value',
+    ]);
+});
+
+it('resolves closures and arrayables nested inside arrays in toNestedArray', function () {
+    $provider = new class extends DataProvider {
+        public function items(): array
         {
-            return 'simple';
+            return [
+                'closure'   => fn () => 'resolved',
+                'arrayable' => collect(['a', 'b']),
+            ];
         }
     };
 
-    $nested = $provider->toNestedArray();
-
-    // LazyProp is resolved (called) by resolvePropertyInstances
-    expect($nested['lazyValue'])->toBe('resolved lazy');
-    // Regular method gets resolved through closure
-    expect($nested['simpleValue'])->toBe('simple');
+    expect($provider->toNestedArray())->toBe([
+        'items' => ['closure' => 'resolved', 'arrayable' => ['a', 'b']],
+    ]);
 });
 
 it('returns valid JSON from toJson', function () {
